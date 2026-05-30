@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=80", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nodus-llm"
+version = "0.1.0"
+description = "Multi-credential LLM client with automatic failover and provider abstraction"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "Masterplanner25" }]
+dependencies = ["nodus-circuit-breaker>=0.1.0"]
+
+[project.optional-dependencies]
+openai = ["openai>=2.0.0"]
+anthropic = ["anthropic>=0.20.0"]
+all = ["nodus-llm[openai,anthropic]"]
+test = ["pytest>=8.0", "pytest-mock>=3.0"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["nodus_llm*"]
