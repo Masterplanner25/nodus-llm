@@ -1,0 +1,21 @@
+# Security Policy
+
+## Supported versions
+
+| Version | Supported |
+|---|---|
+| 0.1.x | Yes |
+
+## API key handling
+
+API keys are stored in `CredentialProfile.api_key` as plain strings in memory.
+Do not log credential profiles or pass them to untrusted code.
+
+## Reporting a vulnerability
+
+Please **do not** open a public GitHub issue for security vulnerabilities.
+
+Report privately to: **shawnknight@the-master-plan.com**
+
+Include a description, steps to reproduce, and potential impact.
+You will receive a response within 72 hours.
