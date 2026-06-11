@@ -7,7 +7,7 @@ handling rate limits, auth errors, billing limits, and context overflow — with
 exponential per-credential backoff (5m→10m→20m→40m→1h). No required external
 dependencies; provider SDKs are optional extras.
 
-> **Status:** v0.1.0 — prepared, not yet published.
+> **Status:** v0.1.0 — published on [PyPI](https://pypi.org/project/nodus-llm/).
 
 ---
 
