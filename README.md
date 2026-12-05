@@ -2,10 +2,9 @@
 
 **Multi-credential LLM client with automatic failover and provider abstraction.**
 
-Rotates through ordered credential profiles when an LLM provider fails —
-handling rate limits, auth errors, billing limits, and context overflow — with
-exponential per-credential backoff (5m→10m→20m→40m→1h). No required external
-dependencies; provider SDKs are optional extras.
+Rotates through ordered credential profiles when an LLM call fails, putting
+each failed credential into an exponential cooldown (5m→10m→20m→40m→1h). No
+required external dependencies; provider SDKs are optional extras.
 
 > **Status:** v0.1.0 — published on [PyPI](https://pypi.org/project/nodus-llm/).
 
@@ -16,7 +15,7 @@ dependencies; provider SDKs are optional extras.
 ```bash
 pip install nodus-llm
 
-# With OpenAI support:
+# With OpenAI support (also needed for OpenAI-compatible endpoints):
 pip install "nodus-llm[openai]"
 
 # With Anthropic support:
@@ -32,14 +31,17 @@ pip install "nodus-llm[all]"
 
 | Component | Purpose |
 |---|---|
-| `CredentialProfile` | One API key + provider + model with cooldown state |
-| `CredentialStore` | Ordered profile list with availability tracking |
-| `FailoverClient` | Rotates profiles on failure with exponential backoff |
-| `FailoverError` | Raised when all profiles are exhausted |
-| `FailoverReason` | `RATE_LIMIT` \| `AUTH` \| `BILLING` \| `CONTEXT_OVERFLOW` \| `EXHAUSTED` |
-| `context_window_for(model)` | Token limit for a known model |
+| `CredentialProfile` | One API key + provider + model, with cooldown state |
+| `CredentialStore` | Profiles ordered by priority, with availability tracking |
+| `FailoverClient` | Rotates profiles on failure; each failure starts a cooldown |
+| `FailoverError` | Raised when no profile succeeds |
+| `FailoverReason` | String constants: `RATE_LIMIT`, `AUTH`, `BILLING`, `CONTEXT_OVERFLOW`, `EXHAUSTED` |
+| `context_window_for(model)` | Token limit for a known model, by name prefix |
 | `would_overflow(messages, model)` | Context window check before sending |
-| `CONTEXT_WINDOWS` | Dict of model name → token limit |
+| `CONTEXT_WINDOWS` | Dict of model-name prefix → token limit |
+
+The providers live in `nodus_llm.providers.openai`, `.anthropic` and
+`.compat`; they are not exported from the package root.
 
 ---
 
@@ -49,11 +51,10 @@ pip install "nodus-llm[all]"
 from nodus_llm import CredentialProfile, CredentialStore, FailoverClient
 from nodus_llm.providers.openai import OpenAIProvider
 
-profiles = [
-    CredentialProfile(api_key="sk-primary", provider="openai", model="gpt-4o"),
-    CredentialProfile(api_key="sk-backup",  provider="openai", model="gpt-4o-mini"),
-]
-store = CredentialStore(profiles=profiles)
+store = CredentialStore([
+    CredentialProfile("primary", "openai", "sk-primary", "gpt-4o", priority=0),
+    CredentialProfile("backup",  "openai", "sk-backup",  "gpt-4o-mini", priority=1),
+])
 
 client = FailoverClient(store, provider_fn=OpenAIProvider)
 reply = client.chat([{"role": "user", "content": "Hello!"}])
@@ -67,20 +68,35 @@ reply = client.chat([{"role": "user", "content": "Hello!"}])
 from nodus_llm import CredentialProfile, CredentialStore
 
 profile = CredentialProfile(
+    id="main",             # unique within a store
+    provider="openai",     # a label: "openai" | "anthropic" | "compat" | ...
     api_key="sk-abc123",
-    provider="openai",     # "openai" | "anthropic" | custom string
-    model="gpt-4o",
-    max_tokens=4096,       # optional per-profile override
+    model="gpt-4o",        # default model for this profile
+    base_url=None,         # required by OpenAICompatProvider
+    context_window=128_000,
+    priority=0,            # lower is tried first
 )
 
-store = CredentialStore(profiles=[profile])
+store = CredentialStore([profile])
 
-available = store.available_profiles()   # profiles not in cooldown
-store.mark_failed(profile)               # starts exponential cooldown
-store.mark_success(profile)              # clears cooldown
+available = store.available()                  # profiles not in cooldown, by priority
+seconds = store.mark_cooldown("main", "auth")  # starts cooldown; returns its length
+print(seconds, profile.is_available)
+store.mark_success("main")                     # clears cooldown and failure count
+print(profile.is_available)
 ```
 
-Cooldown schedule: `5m → 10m → 20m → 40m → 1h` (exponential, capped at 1h).
+Output:
+
+```
+300.0 False
+True
+```
+
+Cooldown schedule by consecutive failures: `5m → 10m → 20m → 40m → 1h`, capped
+at 1h. The `reason` argument to `mark_cooldown` is not used: every reason gets
+the same schedule. `provider` is a label only; the `provider_fn` you pass to
+`FailoverClient` decides which SDK is used.
 
 ---
 
@@ -89,25 +105,56 @@ Cooldown schedule: `5m → 10m → 20m → 40m → 1h` (exponential, capped at 1
 ```python
 from nodus_llm import FailoverClient, FailoverError, FailoverReason
 
-client = FailoverClient(
-    store,
-    provider_fn=OpenAIProvider,   # factory: (profile) → LLMClient
-)
+store = CredentialStore([
+    CredentialProfile("first",  "openai", "sk-bad-key", "gpt-4o", priority=0),
+    CredentialProfile("second", "openai", "sk-good",    "gpt-4o", priority=1),
+])
+client = FailoverClient(store, provider_fn=OpenAIProvider)
 
+reply = client.chat(
+    messages=[{"role": "user", "content": "Hello!"}],
+    max_tokens=256,
+)
+print(reply, [p.id for p in store.available()])
+
+store.mark_cooldown("second", "rate_limit")   # now nothing is available
 try:
-    reply = client.chat(
-        messages=[{"role": "user", "content": "Hello!"}],
-        max_tokens=256,
-    )
+    client.chat([{"role": "user", "content": "Hello again"}])
 except FailoverError as exc:
-    print(exc.reason)   # FailoverReason.EXHAUSTED
+    print(exc.reason, exc.last_error)
 ```
 
-`FailoverClient` tries profiles in order. On failure it:
-1. Classifies the error → `FailoverReason`
-2. Marks the profile failed (starts cooldown)
-3. Tries the next available profile
-4. Raises `FailoverError` if all profiles are exhausted
+Output (against a stand-in provider that rejects `sk-bad-key` with
+`Error code: 401 - unauthorized`):
+
+```
+stub reply ['second']
+exhausted None
+```
+
+`chat(messages, model=None, temperature=0.7, max_tokens=None)` returns the
+reply text. On each call it takes the first available profile, and on an
+exception it:
+
+1. Classifies the error into a `FailoverReason` by substring of its message
+   (`"rate limit"`, `"429"`, `"billing"`, `"401"`, `"context length"`, …).
+   **An error matching none of them is classified as `AUTH`.**
+2. Puts that profile into cooldown, whatever the reason. A context-overflow
+   error therefore cools down the credential too.
+3. Moves to the next available profile.
+4. Raises `FailoverError` when no profile is available, with
+   `reason == FailoverReason.EXHAUSTED`, or after `max_attempts` attempts
+   (default 16) with the last classified reason.
+
+`FailoverError` has `reason` (a `FailoverReason` string) and `last_error` (the
+last provider exception, or `None`). Because a failed profile is in cooldown
+before the next attempt, a store whose profiles all fail usually ends with
+`EXHAUSTED`; the classified reason is still available from `last_error`.
+
+The client for each profile is built once by `provider_fn` and reused.
+`FailoverClient` does not use a circuit breaker; its only protection is the
+per-profile cooldown. Exceptions raised by `provider_fn` itself (for example
+`ImportError` when an SDK is missing) are not caught.
 
 ---
 
@@ -121,7 +168,7 @@ from nodus_llm.providers.openai import OpenAIProvider
 client = FailoverClient(store, provider_fn=OpenAIProvider)
 ```
 
-Requires `pip install "nodus-llm[openai]"`.
+Requires `pip install "nodus-llm[openai]"`. Uses `profile.base_url` when set.
 
 ### Anthropic
 
@@ -131,21 +178,26 @@ from nodus_llm.providers.anthropic import AnthropicProvider
 client = FailoverClient(store, provider_fn=AnthropicProvider)
 ```
 
-Requires `pip install "nodus-llm[anthropic]"`.
+Requires `pip install "nodus-llm[anthropic]"`. `system` messages are passed as
+Anthropic's `system` parameter (the last one wins), `max_tokens` defaults to
+1024, and `temperature` is sent only when it differs from 0.7.
 
 ### OpenAI-compatible endpoints
 
 ```python
 from nodus_llm.providers.compat import OpenAICompatProvider
 
-profile = CredentialProfile(
-    api_key="local-key",
-    provider="local",
-    model="llama-3.1-8b",
-    base_url="http://localhost:11434/v1",
-)
-client = FailoverClient(store, provider_fn=OpenAICompatProvider)
+local = CredentialStore([
+    CredentialProfile(
+        "local", "compat", "local-key", "llama-3.1-8b",
+        base_url="http://localhost:11434/v1",
+    ),
+])
+client = FailoverClient(local, provider_fn=OpenAICompatProvider)
 ```
+
+Uses the `openai` SDK, so it also requires `pip install "nodus-llm[openai]"`,
+and it raises `ValueError` for a profile without `base_url`.
 
 ---
 
@@ -154,31 +206,58 @@ client = FailoverClient(store, provider_fn=OpenAICompatProvider)
 ```python
 from nodus_llm import context_window_for, would_overflow, CONTEXT_WINDOWS
 
-limit = context_window_for("gpt-4o")   # 128000 | None (unknown model)
+print(context_window_for("gpt-4o-mini"))   # matched by prefix "gpt-4o"
+print(context_window_for("my-model"))      # unknown
 
 messages = [{"role": "user", "content": "..." * 10000}]
-if would_overflow(messages, "gpt-4o-mini"):
-    # truncate or summarise before sending
-    ...
+if would_overflow(messages, "gpt-4", max_tokens_reserved=4_096):
+    print("truncate or summarise before sending")
 
-# All known limits
-print(CONTEXT_WINDOWS)  # {"gpt-4o": 128000, "claude-3-5-sonnet-20241022": 200000, ...}
+print(CONTEXT_WINDOWS["claude-sonnet-4"])
 ```
+
+Output:
+
+```
+128000
+None
+truncate or summarise before sending
+200000
+```
+
+`context_window_for` matches the model name by prefix, in the order of
+`CONTEXT_WINDOWS`. `would_overflow` returns `False` for an unknown model. It
+counts tokens with `tiktoken` when that is installed, and otherwise estimates
+about four characters per token, plus 4 per message. It looks the window up
+by model name; it does not read `CredentialProfile.context_window`.
 
 ---
 
 ## Custom provider
 
-Any callable `(CredentialProfile) -> LLMClient` works as `provider_fn`.
-`LLMClient` is a structural protocol — any object with
-`chat(messages, **kwargs) -> str` satisfies it.
+Any callable `(CredentialProfile) -> client` works as `provider_fn`. The
+client needs a `chat` method that accepts `model`, `temperature` and
+`max_tokens` keywords, because `FailoverClient` always passes all three.
 
 ```python
 class MyProvider:
-    def __init__(self, profile): self.profile = profile
-    def chat(self, messages, **kwargs): return "custom response"
+    def __init__(self, profile):
+        self.profile = profile
 
-client = FailoverClient(store, provider_fn=MyProvider)
+    def chat(self, messages, model=None, temperature=0.7, max_tokens=None):
+        return f"custom response from {model}"
+
+client = FailoverClient(
+    CredentialStore([CredentialProfile("mine", "custom", "key", "my-model")]),
+    provider_fn=MyProvider,
+)
+print(client.chat([{"role": "user", "content": "hi"}]))
+```
+
+Output:
+
+```
+custom response from my-model
 ```
 
 ---
@@ -187,10 +266,12 @@ client = FailoverClient(store, provider_fn=MyProvider)
 
 - **No required dependencies.** Core credential management and failover are
   pure stdlib. Provider SDKs are opt-in extras.
-- **`nodus-circuit-breaker` is type-check only.** The `LLMClient` protocol
-  is referenced via `TYPE_CHECKING` — no runtime import.
+- **`nodus-circuit-breaker` is type-check only.** Its `LLMClient` protocol is
+  referenced under `TYPE_CHECKING` for annotations; there is no runtime
+  import, and no circuit breaker is created.
 - **Exponential backoff per credential.** Each profile has independent
-  cooldown state; a failed profile is skipped until its cooldown expires.
+  cooldown state; a profile in cooldown is skipped until it expires. Cooldown
+  state lives in memory and is lost on restart.
 
 ---
 

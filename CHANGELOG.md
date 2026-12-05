@@ -15,23 +15,27 @@ Initial release.
 
 ### Added
 
-- **`CredentialProfile`** — one LLM credential. Fields: `api_key`, `provider`,
-  `model`, optional `max_tokens`, `base_url`. Tracks cooldown state internally.
+- **`CredentialProfile`** — one LLM credential. Fields: `id`, `provider`,
+  `api_key`, `model`, optional `base_url`, `context_window` (default 128 000),
+  `priority` (default 0). Tracks cooldown state internally.
 
-- **`CredentialStore`** — ordered profile list. `available_profiles()` returns
-  profiles not in cooldown. `mark_failed(profile)` starts exponential backoff
-  (5m → 10m → 20m → 40m → 1h). `mark_success(profile)` clears cooldown.
+- **`CredentialStore`** — profile list sorted by `priority`. `available()`
+  returns profiles not in cooldown. `mark_cooldown(profile_id, reason)`
+  starts exponential backoff (5m → 10m → 20m → 40m → 1h).
+  `mark_success(profile_id)` clears cooldown. Also `get(profile_id)`, `all()`.
 
 - **`FailoverClient`** — rotates through profiles on failure. Constructor:
-  `store`, `provider_fn` (factory: `(CredentialProfile) → LLMClient`).
-  `chat(messages, **kwargs)` tries each available profile in order; marks
-  failures and classifies error reasons.
+  `store`, `provider_fn` (factory: `(CredentialProfile) → LLMClient`),
+  keyword `max_attempts` (default 16).
+  `chat(messages, model?, temperature?, max_tokens?)` tries the first
+  available profile, puts it in cooldown on failure, and classifies the
+  error reason.
 
-- **`FailoverError`** — raised when all profiles exhausted. Fields: `reason`
-  (`FailoverReason`), `attempts` (int).
+- **`FailoverError`** — raised when no profile succeeds. Attributes: `reason`
+  (a `FailoverReason` string), `last_error` (the last provider exception).
 
-- **`FailoverReason`** — enum: `RATE_LIMIT`, `AUTH`, `BILLING`,
-  `CONTEXT_OVERFLOW`, `EXHAUSTED`.
+- **`FailoverReason`** — class of string constants: `RATE_LIMIT`, `AUTH`,
+  `BILLING`, `CONTEXT_OVERFLOW`, `EXHAUSTED`.
 
 - **`context_window_for(model)`** — returns token limit for a known model
   or `None` for unknown models.
@@ -39,17 +43,21 @@ Initial release.
 - **`would_overflow(messages, model)`** — estimates total token count and
   returns `True` if it exceeds the model's context window.
 
-- **`CONTEXT_WINDOWS`** — dict of `model_name → token_limit` for popular
-  OpenAI and Anthropic models.
+- **`CONTEXT_WINDOWS`** — dict of model-name prefix → token limit for
+  popular OpenAI, Anthropic and Gemini models.
 
 - **Providers (all optional-extra-gated):**
   - `OpenAIProvider` — wraps `openai` SDK (`[openai]` extra)
   - `AnthropicProvider` — wraps `anthropic` SDK (`[anthropic]` extra)
-  - `OpenAICompatProvider` — OpenAI-compatible endpoints (no extra required)
+  - `OpenAICompatProvider` — OpenAI-compatible endpoints (uses the `openai`
+    SDK, so it also needs the `[openai]` extra)
 
 - **24 tests** across three test files (context, failover, profile).
 
 - **No required dependencies** — pure stdlib. `nodus-circuit-breaker` is
   referenced via `TYPE_CHECKING` only (type hints, not runtime).
 
-[0.1.0]: https://github.com/Masterplanner25/nodus-llm/releases/tag/v0.1.0
+No git tags or GitHub releases exist for this package; each version links to
+its PyPI release.
+
+[0.1.0]: https://pypi.org/project/nodus-llm/0.1.0/
