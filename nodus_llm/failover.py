@@ -122,8 +122,9 @@ def _classify_error(exc: Exception) -> str:
 class FailoverClient:
     """LLMClient that rotates through ``CredentialProfiles`` on failure.
 
-    A failed profile is put in cooldown by ``CredentialStore.mark_cooldown`` (5 min,
-    doubling to a 1 hour cap, reset by a success) and the next available profile
+    A failed profile is put in cooldown by ``CredentialStore.mark_cooldown``, for a
+    length that depends on the failure reason (30 s for a rate limit, up to 24 h for
+    billing; reset by a success), and the next available profile
     is tried. That cooldown is the only per-profile protection: no
     ``CircuitBreaker`` is created, and nodus-circuit-breaker is used only for the
     ``LLMClient`` protocol type (#3).

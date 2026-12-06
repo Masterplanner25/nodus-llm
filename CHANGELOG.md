@@ -15,6 +15,14 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **The cooldown depends on why a credential failed** (#17). `mark_cooldown`
+  ignored its `reason`, so every failure got 5 min doubling to 1 h. Now
+  `rate_limit` is 30 s → 1 min → 2 min → 5 min, `auth` 15 min → 30 min → 1 h → 2 h
+  → 6 h, and `billing` 1 h → 4 h → 24 h; any other reason keeps the old schedule,
+  and a success still resets it. A rate-limited key comes back far sooner, and a
+  key with no credit is retried far less often. `auth` stops short of `billing`
+  because unrecognised errors are classified as `auth`. **Not additive:** cooldown
+  lengths change for those three reasons.
 - **`FailoverClient`'s docstring no longer promises a `CircuitBreaker` per profile**
   (#3). None was ever created; the only per-profile protection is the cooldown in
   `CredentialStore.mark_cooldown`. The docstring now says so, as the README does.

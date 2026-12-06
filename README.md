@@ -3,7 +3,8 @@
 **Multi-credential LLM client with automatic failover and provider abstraction.**
 
 Rotates through ordered credential profiles when an LLM call fails, putting
-each failed credential into an exponential cooldown (5m→10m→20m→40m→1h). No
+each failed credential into an exponential cooldown whose length depends on why
+it failed (30s for a rate limit, up to 24h for billing). No
 required external dependencies; provider SDKs are optional extras.
 
 > **Status:** v0.1.0 — published on [PyPI](https://pypi.org/project/nodus-llm/).
@@ -89,13 +90,22 @@ print(profile.is_available)
 Output:
 
 ```
-300.0 False
+900.0 False
 True
 ```
 
-Cooldown schedule by consecutive failures: `5m → 10m → 20m → 40m → 1h`, capped
-at 1h. The `reason` argument to `mark_cooldown` is not used: every reason gets
-the same schedule. `provider` is a label only; the `provider_fn` you pass to
+The cooldown depends on `reason` (since #17), stepping up with consecutive
+failures and reset by a success:
+
+| `reason` | Schedule |
+|---|---|
+| `"rate_limit"` | 30s → 1m → 2m → 5m (cap) |
+| `"auth"` | 15m → 30m → 1h → 2h → 6h (cap) |
+| `"billing"` | 1h → 4h → 24h (cap) |
+| anything else | 5m → 10m → 20m → 40m → 1h (cap) |
+
+`auth` is shorter than `billing` because an error nobody recognises is
+classified as `auth` too. `provider` is a label only; the `provider_fn` you pass to
 `FailoverClient` decides which SDK is used.
 
 ---
@@ -145,8 +155,9 @@ exception it:
 2. If the reason is `CONTEXT_OVERFLOW`, stops: the request is at fault and would
    fail on every profile, so it raises `FailoverError(reason="context_overflow")`
    at once and puts no profile in cooldown (since #6).
-3. Otherwise puts that profile into cooldown (the same 5 min → 1 h schedule for
-   every other reason) and moves to the next available profile.
+3. Otherwise puts that profile into cooldown, for a length that depends on the
+   reason (see the schedule table above), and moves to the next available
+   profile.
 4. Raises `FailoverError` when no profile is left to try, or after
    `max_attempts` attempts (default 16). Either way its `reason` is the
    classified reason of the last failure; it is `EXHAUSTED` only when no attempt

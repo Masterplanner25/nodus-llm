@@ -1,6 +1,6 @@
 # nodus-llm
 
-> CredentialStore, FailoverClient (5m→10m→20m→40m→1h backoff), OpenAI/Anthropic providers.
+> CredentialStore, FailoverClient (per-reason backoff: rate_limit 30s→5m, auth 15m→6h, billing 1h→24h), OpenAI/Anthropic providers.
 > Part of the [Masterplan Infinite Weave](https://www.the-master-plan.com/) ecosystem.
 > Created by Shawn Knight.
 
