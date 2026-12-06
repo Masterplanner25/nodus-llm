@@ -70,3 +70,18 @@ def test_success_clears_profile_cooldown():
     # After success, profile should be available (failure_count=0)
     assert len(store.available()) == 1
     assert store.get("p1")._failure_count == 0
+
+
+# closes: #3
+def test_docstring_does_not_promise_a_circuit_breaker_it_does_not_build():
+    # It said "Each profile gets its own CircuitBreaker"; nothing constructs one.
+    import inspect
+    import re
+
+    import nodus_llm.failover as failover
+
+    source = re.sub(r'"""(.|\n)*?"""', "", inspect.getsource(failover))
+    builds_a_breaker = "CircuitBreaker(" in source
+    doc = failover.FailoverClient.__doc__ or ""
+    assert builds_a_breaker or "gets its own ``CircuitBreaker``" not in doc
+    assert "cooldown" in doc
