@@ -46,7 +46,8 @@ def test_raises_failover_error_when_exhausted():
     client = FailoverClient(store, lambda _: stub, max_attempts=2)
     with pytest.raises(FailoverError) as exc_info:
         client.chat([])
-    assert exc_info.value.reason in (FailoverReason.AUTH, FailoverReason.EXHAUSTED)
+    # #5: the classified reason, not EXHAUSTED (accepting either hid the defect).
+    assert exc_info.value.reason == FailoverReason.AUTH
 
 
 def test_is_available_true_when_profile_not_in_cooldown():
@@ -159,3 +160,44 @@ def test_structured_status_and_sdk_class_names_win():
     # A context overflow is the request's fault whatever its status.
     assert _classify_error(WithStatus("maximum context length is 8192", 400)) == \
         FailoverReason.CONTEXT_OVERFLOW
+
+
+# #5: running out of profiles raised EXHAUSTED and dropped the real reason.
+
+def _failing_client(message):
+    return _stub_client(raises=Exception(message))
+
+
+# closes: #5
+@pytest.mark.parametrize("max_attempts", [16, 1])
+def test_failover_error_reports_why_profiles_failed_on_both_exits(max_attempts):
+    # 16 > 2 profiles: the "none available" exit. 1: the max_attempts exit.
+    store = CredentialStore([_profile("p1"), _profile("p2")])
+    stub = _failing_client("Error code: 429 - Rate limit reached")
+    client = FailoverClient(store, lambda _: stub, max_attempts=max_attempts)
+    with pytest.raises(FailoverError) as exc_info:
+        client.chat([{"role": "user", "content": "hi"}])
+    assert exc_info.value.reason == FailoverReason.RATE_LIMIT
+    assert "429" in str(exc_info.value.last_error)
+
+
+# closes: #5
+def test_exhausted_only_when_nothing_was_tried():
+    store = CredentialStore([_profile("p1")])
+    store.mark_cooldown("p1", FailoverReason.RATE_LIMIT)
+    stub = _failing_client("never called")
+    client = FailoverClient(store, lambda _: stub)
+    with pytest.raises(FailoverError) as exc_info:
+        client.chat([{"role": "user", "content": "hi"}])
+    assert exc_info.value.reason == FailoverReason.EXHAUSTED
+    assert exc_info.value.last_error is None
+
+
+# closes: #5
+def test_chat_has_one_raise_site():
+    # Two raise sites reported the reason two ways; one cannot drift.
+    import inspect
+    import re
+
+    source = re.sub(r'"""(.|\n)*?"""', "", inspect.getsource(FailoverClient.chat))
+    assert source.count("raise FailoverError(") == 1

@@ -145,14 +145,15 @@ exception it:
 2. Puts that profile into cooldown, whatever the reason. A context-overflow
    error therefore cools down the credential too.
 3. Moves to the next available profile.
-4. Raises `FailoverError` when no profile is available, with
-   `reason == FailoverReason.EXHAUSTED`, or after `max_attempts` attempts
-   (default 16) with the last classified reason.
+4. Raises `FailoverError` when no profile is left to try, or after
+   `max_attempts` attempts (default 16). Either way its `reason` is the
+   classified reason of the last failure; it is `EXHAUSTED` only when no attempt
+   was made, because every profile was already in cooldown.
 
 `FailoverError` has `reason` (a `FailoverReason` string) and `last_error` (the
-last provider exception, or `None`). Because a failed profile is in cooldown
-before the next attempt, a store whose profiles all fail usually ends with
-`EXHAUSTED`; the classified reason is still available from `last_error`.
+last provider exception, or `None` when nothing was tried). Before #5, running
+out of profiles reported `EXHAUSTED` and dropped the classified reason, so a
+store whose profiles all failed nearly always ended with `EXHAUSTED`.
 
 The client for each profile is built once by `provider_fn` and reused.
 `FailoverClient` does not use a circuit breaker; its only protection is the

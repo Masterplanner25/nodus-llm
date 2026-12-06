@@ -163,15 +163,19 @@ class FailoverClient:
         """Run a chat completion with automatic profile rotation on failure.
 
         Raises:
-            FailoverError: When all profiles have been tried and exhausted.
+            FailoverError: When no profile is left to try, or after
+                *max_attempts*. Its ``reason`` is the classified reason of the last
+                failure; ``EXHAUSTED`` only when nothing was tried (every profile
+                was already in cooldown).
         """
         last_exc: Optional[Exception] = None
+        # Stays EXHAUSTED only if no attempt is made.
         last_reason = FailoverReason.EXHAUSTED
 
         for attempt in range(self._max_attempts):
             profiles = self._store.available()
             if not profiles:
-                raise FailoverError(FailoverReason.EXHAUSTED, last_exc)
+                break
 
             profile = profiles[0]
             client = self._client_for(profile)
@@ -190,6 +194,9 @@ class FailoverClient:
                     profile.id, last_reason, backoff, attempt + 1, self._max_attempts,
                 )
 
+        # #5: one raise for both exits. Running out of profiles raised EXHAUSTED and
+        # dropped the classified reason, and with fewer than max_attempts profiles
+        # that was nearly always the exit taken.
         raise FailoverError(last_reason, last_exc)
 
     def is_available(self) -> bool:
