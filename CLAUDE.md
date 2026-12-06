@@ -35,9 +35,10 @@ cd C:\dev\nodus-llm
 & "C:/dev/Coding Language/.venv/Scripts/python.exe" -m pytest -q
 ```
 
-No API keys or network: providers are mocked. The tests cover `context`, `failover` and
-`profile`; **there are no tests for `nodus_llm/providers/`**, so a change there is
-unchecked by the suite.
+No API keys or network: providers are mocked. `tests/test_providers.py` (since #7)
+checks what each provider sends, by giving it a recording stand-in for the SDK client;
+it does not exercise the real SDKs. CI's `[all]` step checks that each provider
+constructs against the real SDK.
 
 **CI** (`.github/workflows/ci.yml`, since 2026-12-06) runs one job, `test`, on every push
 and PR. It installs `.[dev]` on Python 3.11 (the floor), runs ruff (pinned in CI; its
@@ -46,7 +47,7 @@ rules are stated in `pyproject.toml`) and pytest, and runs pytest again on 3.12 
 the checkout: with no extras, every name the consumers above import must resolve, no
 provider SDK or `nodus-circuit-breaker` may be installed, and constructing a provider
 must name its extra; with `[all]`, each provider must construct against the real SDK
-(offline, dummy key). That is the only check on the providers. `test` is the required
+(offline, dummy key); `tests/test_providers.py` checks their request shapes. `test` is the required
 status check on `main`, and the branch must be up to date with `main`. The protection
 applies to admins too. Renaming the job means changing the protection rule in the same
 change.

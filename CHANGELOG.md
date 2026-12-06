@@ -28,6 +28,15 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   keywords, classifiers (Python 3.11 to 3.13, which CI tests; `Typing :: Typed`), and
   Changelog and Issues links on PyPI. 0.1.0 declared no classifiers.
 
+### Fixed
+
+- **`AnthropicProvider` sends the temperature asked for** (#7). It omitted
+  `temperature` when it was 0.7, the method's default, so Anthropic's own default of
+  1.0 applied, and the same `FailoverClient.chat` sampled at 0.7 on OpenAI and 1.0 on
+  Anthropic. It is always sent now, as the OpenAI providers do. A caller who relied on
+  Anthropic's 1.0 passes `temperature=1.0`. `tests/test_providers.py` is the first
+  test of the providers.
+
 ---
 
 ## [0.1.0] — 2026-05-31

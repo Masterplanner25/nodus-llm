@@ -48,8 +48,9 @@ class AnthropicProvider:
         }
         if system:
             kwargs["system"] = system
-        if temperature != 0.7:
-            kwargs["temperature"] = temperature
+        # #7: always sent, as the OpenAI providers do. It used to be omitted at
+        # 0.7, this method's default, which left Anthropic's own default of 1.0.
+        kwargs["temperature"] = temperature
 
         response = self._client.messages.create(**kwargs)
         block = response.content[0] if response.content else None
