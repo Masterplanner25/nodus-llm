@@ -136,8 +136,11 @@ exhausted None
 reply text. On each call it takes the first available profile, and on an
 exception it:
 
-1. Classifies the error into a `FailoverReason` by substring of its message
-   (`"rate limit"`, `"429"`, `"billing"`, `"401"`, `"context length"`, …).
+1. Classifies the error into a `FailoverReason`: a context-length message first
+   (`"maximum context length"`, `"prompt is too long"`, …), then the exception's
+   `status_code` (`429`, `402`, `401`/`403`) or SDK class (`RateLimitError`,
+   `AuthenticationError`), then whole words in the message (`"rate limit"`,
+   `"billing"`, `"unauthorized"`, a code written as `"Error code: 429"`).
    **An error matching none of them is classified as `AUTH`.**
 2. Puts that profile into cooldown, whatever the reason. A context-overflow
    error therefore cools down the credential too.
