@@ -46,18 +46,15 @@ clean today and there is no ruff config here, so it is not a gate.
 
 - `_classify_error` maps an exception to a reason by substring of its message, and an
   **unrecognised error is classified as `AUTH`**, which puts that credential into cooldown.
-- **Some prose is wrong; trust the code.** `FailoverClient`'s docstring says each profile
-  gets its own `CircuitBreaker`, but `failover.py` never constructs one. The 0.1.0
-  CHANGELOG entry calls `FailoverReason` an enum (it is a class of string constants) and
-  gives `FailoverError` an `attempts` field (it has `reason` and `last_error`), and names
-  `CredentialStore.available_profiles()`/`mark_failed()` (they are `available()` and
-  `mark_cooldown(profile_id, reason)`).
+- **Trust the code over prose.** `FailoverClient`'s docstring says each profile gets its
+  own `CircuitBreaker`, but `failover.py` never constructs one (reported as a possible
+  defect; the README describes what the code does). `FailoverReason` is a class of string
+  constants, not an enum; `FailoverError` has `reason` and `last_error`.
 
 ## Version: one place
 
 `pyproject.toml` (`version =`). No `__version__`, no test pins it. The status lines in
-`README.md` and `llms.txt` name it as prose (`llms.txt` still says "not yet published";
-it is on PyPI).
+`README.md` and `llms.txt` name it as prose.
 
 ## Release
 

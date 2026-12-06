@@ -14,7 +14,8 @@ pip install -e ".[dev]"
 pytest tests/ -q
 ```
 
-Tests use `pytest-mock` to mock provider calls — no API keys needed.
+Tests use stand-in provider objects (`unittest.mock` in `test_failover.py`) — no
+API keys or provider SDKs needed.
 
 ## Code style
 
