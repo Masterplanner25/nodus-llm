@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import TYPE_CHECKING, Callable, Optional
 
 if TYPE_CHECKING:
@@ -45,29 +46,76 @@ class FailoverError(Exception):
         return self._reason
 
 
-# Map provider error message substrings → FailoverReason
-_REASON_MAP: list[tuple[str, str]] = [
-    ("rate limit", FailoverReason.RATE_LIMIT),
-    ("rate_limit", FailoverReason.RATE_LIMIT),
-    ("429", FailoverReason.RATE_LIMIT),
-    ("billing", FailoverReason.BILLING),
-    ("payment", FailoverReason.BILLING),
-    ("unauthorized", FailoverReason.AUTH),
-    ("auth", FailoverReason.AUTH),
-    ("401", FailoverReason.AUTH),
-    ("403", FailoverReason.AUTH),
-    ("context_length", FailoverReason.CONTEXT_OVERFLOW),
-    ("context length", FailoverReason.CONTEXT_OVERFLOW),
-    ("maximum context", FailoverReason.CONTEXT_OVERFLOW),
+# #4: context overflow is decided first, from the message, because it is the
+# request's fault whatever status accompanies it (usually 400). Then structured
+# data, then whole-word message patterns. The old table matched substrings in
+# order, so "401"/"429" hit any number containing them (a token count) and "auth"
+# hit "author", ahead of the context phrases.
+_CONTEXT_OVERFLOW = re.compile(
+    r"context[_ ]length|maximum context|context window|prompt is too long"
+    r"|too many tokens|exceeds? the (?:model'?s? )?(?:maximum )?context"
+)
+
+_STATUS_REASONS: dict[int, str] = {
+    429: FailoverReason.RATE_LIMIT,
+    402: FailoverReason.BILLING,
+    401: FailoverReason.AUTH,
+    403: FailoverReason.AUTH,
+}
+
+# Exception class names the openai and anthropic SDKs use, matched by name so no
+# SDK has to be importable here.
+_CLASS_REASONS: dict[str, str] = {
+    "RateLimitError": FailoverReason.RATE_LIMIT,
+    "AuthenticationError": FailoverReason.AUTH,
+    "PermissionDeniedError": FailoverReason.AUTH,
+}
+
+# Message fallback, whole words only. A status code counts only next to a word
+# that says it is one ("status 429", "error code: 401", "HTTP 403").
+_MESSAGE_REASONS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\brate[ _]limit|\btoo many requests\b"), FailoverReason.RATE_LIMIT),
+    (re.compile(r"\bbilling\b|\bpayment\b|\binsufficient[_ ]quota\b|\bcredit balance\b"),
+     FailoverReason.BILLING),
+    (re.compile(r"\bunauthori[sz]ed\b|\bauthentication\b|\b(?:invalid|incorrect) (?:x-)?api[ -]key\b"
+                r"|\bpermission denied\b|\bforbidden\b"), FailoverReason.AUTH),
 ]
+_STATUS_IN_MESSAGE = re.compile(r"\b(?:status(?: code)?|error code|code|http)\b\W{0,3}(\d{3})\b")
+
+
+def _status_code(exc: Exception) -> Optional[int]:
+    for source in (exc, getattr(exc, "response", None)):
+        code = getattr(source, "status_code", None)
+        if isinstance(code, int):
+            return code
+    return None
 
 
 def _classify_error(exc: Exception) -> str:
-    """Map a provider exception to a FailoverReason constant."""
+    """Map a provider exception to a FailoverReason constant.
+
+    In order: a context-overflow message; the exception's ``status_code`` (or its
+    ``response``'s); the SDK exception class name; whole-word message patterns,
+    including a status code written next to "status", "code" or "HTTP". An error
+    none of these recognise is treated as ``AUTH``, which cools the credential down.
+    """
     msg = str(exc).lower()
-    for substr, reason in _REASON_MAP:
-        if substr in msg:
+    if _CONTEXT_OVERFLOW.search(msg):
+        return FailoverReason.CONTEXT_OVERFLOW
+
+    status = _status_code(exc)
+    if status in _STATUS_REASONS:
+        return _STATUS_REASONS[status]
+    for cls in type(exc).__mro__:
+        if cls.__name__ in _CLASS_REASONS:
+            return _CLASS_REASONS[cls.__name__]
+
+    for pattern, reason in _MESSAGE_REASONS:
+        if pattern.search(msg):
             return reason
+    written = _STATUS_IN_MESSAGE.search(msg)
+    if written and int(written.group(1)) in _STATUS_REASONS:
+        return _STATUS_REASONS[int(written.group(1))]
     return FailoverReason.AUTH  # default: treat unknown errors as auth issues
 
 
