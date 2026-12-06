@@ -18,6 +18,12 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`FailoverClient`'s docstring no longer promises a `CircuitBreaker` per profile**
   (#3). None was ever created; the only per-profile protection is the cooldown in
   `CredentialStore.mark_cooldown`. The docstring now says so, as the README does.
+- **`context_window_for` picks the longest matching prefix, and knows GPT-4.1 and
+  Claude 3.5/3.7** (#8). It returned the first prefix in dict order, so `gpt-4.1*`
+  got `gpt-4`'s 8,192 tokens and `would_overflow` fired on any prompt over ~4k
+  tokens; and `claude-3-5-*` / `claude-3-7-*` matched nothing, so `would_overflow`
+  was always False for them. Added `gpt-4.1` (1,047,576), `claude-3-5-sonnet`,
+  `claude-3-5-haiku` and `claude-3-7-sonnet` (200,000).
 - Packaging metadata: an SPDX `license = "MIT"` expression with `license-files`,
   keywords, classifiers (Python 3.11 to 3.13, which CI tests; `Typing :: Typed`), and
   Changelog and Issues links on PyPI. 0.1.0 declared no classifiers.

@@ -3,8 +3,11 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-# Known context window sizes in tokens, keyed by model name prefix
+# Known context window sizes in tokens, keyed by model name prefix. The longest
+# matching prefix wins, so a more specific family ("gpt-4.1") is never shadowed by
+# a shorter one ("gpt-4"), whatever the order here.
 CONTEXT_WINDOWS: dict[str, int] = {
+    "gpt-4.1": 1_047_576,
     "gpt-4o": 128_000,
     "gpt-4-turbo": 128_000,
     "gpt-4": 8_192,
@@ -15,6 +18,9 @@ CONTEXT_WINDOWS: dict[str, int] = {
     "claude-opus-3": 200_000,
     "claude-sonnet-3": 200_000,
     "claude-haiku-3": 200_000,
+    "claude-3-7-sonnet": 200_000,
+    "claude-3-5-sonnet": 200_000,
+    "claude-3-5-haiku": 200_000,
     "claude-3-opus": 200_000,
     "claude-3-sonnet": 200_000,
     "claude-3-haiku": 200_000,
@@ -27,13 +33,16 @@ CONTEXT_WINDOWS: dict[str, int] = {
 def context_window_for(model: str) -> Optional[int]:
     """Return the known context window size for *model*, or None if unknown.
 
-    Matches by prefix, so ``"gpt-4o-mini"`` matches ``"gpt-4o"`` (128k).
+    Matches by prefix, so ``"gpt-4o-mini"`` matches ``"gpt-4o"`` (128k). When
+    several prefixes match, the longest wins (#8): ``"gpt-4.1-mini"`` gets
+    ``"gpt-4.1"``, not ``"gpt-4"``. The first match in dict order gave GPT-4.1
+    an 8,192-token window.
     """
     model_lower = model.lower()
-    for prefix, size in CONTEXT_WINDOWS.items():
-        if model_lower.startswith(prefix):
-            return size
-    return None
+    matches = [prefix for prefix in CONTEXT_WINDOWS if model_lower.startswith(prefix)]
+    if not matches:
+        return None
+    return CONTEXT_WINDOWS[max(matches, key=len)]
 
 
 def _estimate_message_tokens(message: dict[str, Any]) -> int:
