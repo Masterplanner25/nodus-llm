@@ -54,11 +54,17 @@ change.
 
 ## Gotchas
 
-- `_classify_error` maps an exception to a reason by substring of its message, and an
-  **unrecognised error is classified as `AUTH`**, which puts that credential into cooldown.
-- **Trust the code over prose.** `FailoverClient`'s docstring says each profile gets its
-  own `CircuitBreaker`, but `failover.py` never constructs one (reported as a possible
-  defect; the README describes what the code does). `FailoverReason` is a class of string
+- `_classify_error` (#4) decides, in order: a context-overflow phrase in the message;
+  the exception's `status_code` (or its `response`'s); the SDK class name
+  (`RateLimitError`, `AuthenticationError`, `PermissionDeniedError`); whole-word message
+  patterns, with a status code counted only next to "status"/"code"/"HTTP". Never
+  match a bare number or a short word inside the message: "401" was found in token
+  counts and "auth" in "author". An **unrecognised error is still classified as
+  `AUTH`**, which puts that credential into cooldown. claw imports this private
+  function, so a change to what it returns reaches claw.
+- **Trust the code over prose.** `FailoverClient`'s docstring once said each profile gets
+  its own `CircuitBreaker`; `failover.py` never constructs one, and the docstring now
+  says so (#3). `FailoverReason` is a class of string
   constants, not an enum; `FailoverError` has `reason` and `last_error`.
 
 ## Version: one place

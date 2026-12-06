@@ -85,3 +85,77 @@ def test_docstring_does_not_promise_a_circuit_breaker_it_does_not_build():
     doc = failover.FailoverClient.__doc__ or ""
     assert builds_a_breaker or "gets its own ``CircuitBreaker``" not in doc
     assert "cooldown" in doc
+
+
+# #4: substring matching in list order classified context-length errors as auth
+# ("401" inside a token count, "auth" inside "author") or rate_limit ("429").
+
+@pytest.mark.parametrize("message", [
+    "Error code: 400 - This model's maximum context length is 8192 tokens. "
+    "However, your messages resulted in 14013 tokens.",
+    "Error code: 400 - maximum context length exceeded; request by author_id=7",
+    "Error code: 400 - context_length_exceeded (prompt had 34290 tokens)",
+    "prompt is too long: 210000 tokens > 200000 maximum",
+])
+# closes: #4
+def test_context_length_errors_are_context_overflow(message):
+    from nodus_llm.failover import _classify_error
+
+    assert _classify_error(Exception(message)) == FailoverReason.CONTEXT_OVERFLOW
+
+
+@pytest.mark.parametrize("message, reason", [
+    ("Error code: 429 - Rate limit reached for gpt-4o", FailoverReason.RATE_LIMIT),
+    ("Too Many Requests", FailoverReason.RATE_LIMIT),
+    ("Error code: 401 - Incorrect API key provided", FailoverReason.AUTH),
+    ("HTTP 403", FailoverReason.AUTH),
+    ("Unauthorized", FailoverReason.AUTH),
+    ("You exceeded your current quota, please check your plan and billing details",
+     FailoverReason.BILLING),
+    ("Your credit balance is too low to access the Anthropic API", FailoverReason.BILLING),
+])
+# closes: #4
+def test_status_and_words_are_matched_as_such(message, reason):
+    from nodus_llm.failover import _classify_error
+
+    assert _classify_error(Exception(message)) == reason
+
+
+# closes: #4
+def test_a_number_or_word_that_merely_contains_a_code_is_not_one():
+    from nodus_llm.failover import _classify_error
+
+    # Neither "34290" nor "14290" is a 429; "author" is not "auth". The unknown-error
+    # default (AUTH) still applies, so assert the specific misreads are gone instead.
+    assert _classify_error(Exception("prompt had 34290 tokens; retry")) != FailoverReason.RATE_LIMIT
+    assert _classify_error(Exception("billing for 14013 units")) == FailoverReason.BILLING
+
+
+# closes: #4
+def test_structured_status_and_sdk_class_names_win():
+    from nodus_llm.failover import _classify_error
+
+    class WithStatus(Exception):
+        def __init__(self, message, status_code):
+            super().__init__(message)
+            self.status_code = status_code
+
+    class WithResponse(Exception):
+        def __init__(self, status_code):
+            super().__init__("upstream error")
+            self.response = type("R", (), {"status_code": status_code})()
+
+    class RateLimitError(Exception):
+        pass
+
+    class AuthenticationError(Exception):
+        pass
+
+    assert _classify_error(WithStatus("slow down", 429)) == FailoverReason.RATE_LIMIT
+    assert _classify_error(WithStatus("payment required", 402)) == FailoverReason.BILLING
+    assert _classify_error(WithResponse(401)) == FailoverReason.AUTH
+    assert _classify_error(RateLimitError("x")) == FailoverReason.RATE_LIMIT
+    assert _classify_error(AuthenticationError("x")) == FailoverReason.AUTH
+    # A context overflow is the request's fault whatever its status.
+    assert _classify_error(WithStatus("maximum context length is 8192", 400)) == \
+        FailoverReason.CONTEXT_OVERFLOW

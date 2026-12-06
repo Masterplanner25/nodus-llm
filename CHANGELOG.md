@@ -37,6 +37,16 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Anthropic's 1.0 passes `temperature=1.0`. `tests/test_providers.py` is the first
   test of the providers.
 
+- **Context-length errors were classified as `auth` or `rate_limit`** (#4).
+  `_classify_error` matched substrings in list order, so `"401"` / `"429"` were found
+  inside token counts (`14013`, `34290`) and `"auth"` inside `author`, ahead of the
+  context-length phrases. It now checks context overflow first (including Anthropic's
+  "prompt is too long"), then the exception's `status_code` and SDK class name, then
+  whole-word message patterns; a status code in a message counts only next to
+  "status", "code" or "HTTP". Unknown errors are still classified as `auth`. Some
+  errors now get a different reason than before, which changes which credentials cool
+  down.
+
 ---
 
 ## [0.1.0] — 2026-05-31
