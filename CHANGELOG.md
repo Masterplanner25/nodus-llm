@@ -56,6 +56,14 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `reason == "exhausted"` to mean "everything failed" now sees `rate_limit`,
   `auth`, `billing` or `context_overflow`; catch `FailoverError` itself for that.
 
+- **One oversized request no longer takes every credential offline** (#6). A
+  context-overflow error put the profile in cooldown and rotated, so the same request
+  failed on, and cooled down, each profile in turn; well-formed requests then failed
+  until the cooldowns expired. `chat` now raises `FailoverError(reason=
+  "context_overflow")` on the first one, without retrying it or cooling anything
+  down. Other reasons keep the same cooldown schedule as before. **Not additive:**
+  the request is no longer retried on other profiles.
+
 ---
 
 ## [0.1.0] — 2026-05-31

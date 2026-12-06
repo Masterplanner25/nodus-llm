@@ -188,6 +188,16 @@ class FailoverClient:
             except Exception as exc:
                 last_exc = exc
                 last_reason = _classify_error(exc)
+                if last_reason == FailoverReason.CONTEXT_OVERFLOW:
+                    # #6: the request is at fault, not the credential. It would fail
+                    # on every profile, so stop here, and cool nothing down: each
+                    # rotation used to put another profile in cooldown, so one
+                    # oversized request took every credential offline.
+                    logger.warning(
+                        "[FailoverClient] profile=%s: context overflow; not retried, "
+                        "no cooldown", profile.id,
+                    )
+                    break
                 backoff = self._store.mark_cooldown(profile.id, last_reason)
                 logger.warning(
                     "[FailoverClient] profile=%s failed (%s), backoff=%.0fs, attempt=%d/%d",
