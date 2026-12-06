@@ -16,8 +16,9 @@ ruff check .
 ```
 
 Tests use stand-in provider objects (`unittest.mock` in `test_failover.py`), so they
-need no API keys, no network and no provider SDK. `nodus_llm/providers/` has no tests;
-CI only checks that each provider constructs against its SDK.
+need no API keys, no network and no provider SDK. `tests/test_providers.py` checks what
+each provider sends, with a recording stand-in for the SDK client; CI also checks that
+each provider constructs against its real SDK.
 
 ## Code style
 

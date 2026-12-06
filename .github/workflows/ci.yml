@@ -96,7 +96,7 @@ jobs:
           "
 
       # With every extra, each provider constructs against the real SDK
-      # (offline, a dummy key). There are no provider tests, so this is what
+      # (offline, a dummy key). tests/test_providers.py uses stand-in clients, so this is what
       # notices an SDK changing its client constructor.
       - name: Providers construct with [all]
         run: |
