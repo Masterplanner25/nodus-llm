@@ -39,8 +39,17 @@ No API keys or network: providers are mocked. The tests cover `context`, `failov
 `profile`; **there are no tests for `nodus_llm/providers/`**, so a change there is
 unchecked by the suite.
 
-**There is no CI in this repo.** A local run is the only check. `ruff check .` is not
-clean today and there is no ruff config here, so it is not a gate.
+**CI** (`.github/workflows/ci.yml`, since 2026-12-06) runs one job, `test`, on every push
+and PR. It installs `.[dev]` on Python 3.11 (the floor), runs ruff (pinned in CI; its
+rules are stated in `pyproject.toml`) and pytest, and runs pytest again on 3.12 and
+3.13. It builds the wheel and sdist, runs `twine check`, and installs the wheel outside
+the checkout: with no extras, every name the consumers above import must resolve, no
+provider SDK or `nodus-circuit-breaker` may be installed, and constructing a provider
+must name its extra; with `[all]`, each provider must construct against the real SDK
+(offline, dummy key). That is the only check on the providers. `test` is the required
+status check on `main`, and the branch must be up to date with `main`. The protection
+applies to admins too. Renaming the job means changing the protection rule in the same
+change.
 
 ## Gotchas
 
