@@ -201,3 +201,53 @@ def test_chat_has_one_raise_site():
 
     source = re.sub(r'"""(.|\n)*?"""', "", inspect.getsource(FailoverClient.chat))
     assert source.count("raise FailoverError(") == 1
+
+
+# #6: a context-overflow error cooled down each profile in turn, so one oversized
+# request took every credential offline.
+
+OVERFLOW = ("Error code: 400 - This model's maximum context length is 128000 tokens. "
+            "However, your messages resulted in 150000 tokens.")
+
+
+# closes: #6
+def test_context_overflow_is_raised_at_once_and_cools_nothing_down():
+    store = CredentialStore([_profile("p0", 0), _profile("p1", 1), _profile("p2", 2)])
+    stub = _stub_client(raises=Exception(OVERFLOW))
+    client = FailoverClient(store, lambda _: stub)
+    with pytest.raises(FailoverError) as exc_info:
+        client.chat([{"role": "user", "content": "x" * 600_000}])
+    assert exc_info.value.reason == FailoverReason.CONTEXT_OVERFLOW
+    assert stub.chat.call_count == 1, "the oversized request was retried on other profiles"
+    assert [p.id for p in store.available()] == ["p0", "p1", "p2"]
+
+
+# closes: #6
+def test_a_good_request_still_works_after_an_oversized_one():
+    store = CredentialStore([_profile("p0")])
+    calls = []
+
+    def chat(messages, **kwargs):
+        calls.append(messages)
+        if len(calls) == 1:
+            raise Exception(OVERFLOW)
+        return "fine"
+
+    stub = _stub_client()
+    stub.chat.side_effect = chat
+    client = FailoverClient(store, lambda _: stub)
+    with pytest.raises(FailoverError):
+        client.chat([{"role": "user", "content": "x" * 600_000}])
+    assert client.chat([{"role": "user", "content": "hi"}]) == "fine"
+
+
+def test_other_failures_still_cool_down_and_rotate():
+    # Control: only context overflow skips the cooldown.
+    store = CredentialStore([_profile("p0", 0), _profile("p1", 1)])
+    stub = _stub_client(raises=Exception("Error code: 429 - Rate limit reached"))
+    client = FailoverClient(store, lambda _: stub)
+    with pytest.raises(FailoverError) as exc_info:
+        client.chat([{"role": "user", "content": "hi"}])
+    assert exc_info.value.reason == FailoverReason.RATE_LIMIT
+    assert stub.chat.call_count == 2
+    assert store.available() == []

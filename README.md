@@ -142,9 +142,11 @@ exception it:
    `AuthenticationError`), then whole words in the message (`"rate limit"`,
    `"billing"`, `"unauthorized"`, a code written as `"Error code: 429"`).
    **An error matching none of them is classified as `AUTH`.**
-2. Puts that profile into cooldown, whatever the reason. A context-overflow
-   error therefore cools down the credential too.
-3. Moves to the next available profile.
+2. If the reason is `CONTEXT_OVERFLOW`, stops: the request is at fault and would
+   fail on every profile, so it raises `FailoverError(reason="context_overflow")`
+   at once and puts no profile in cooldown (since #6).
+3. Otherwise puts that profile into cooldown (the same 5 min → 1 h schedule for
+   every other reason) and moves to the next available profile.
 4. Raises `FailoverError` when no profile is left to try, or after
    `max_attempts` attempts (default 16). Either way its `reason` is the
    classified reason of the last failure; it is `EXHAUSTED` only when no attempt
