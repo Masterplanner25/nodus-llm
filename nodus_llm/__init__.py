@@ -1,7 +1,8 @@
 """nodus-llm — multi-credential LLM client with automatic failover.
 
 Wraps nodus-circuit-breaker's LLMClient protocol and adds credential rotation:
-ordered profiles, per-credential exponential backoff (5m→10m→20m→40m→1h),
+ordered profiles, per-credential exponential backoff that depends on the failure
+reason (30s for a rate limit up to 24h for billing),
 context window validation, and typed failure reasons.
 
 Credential management:

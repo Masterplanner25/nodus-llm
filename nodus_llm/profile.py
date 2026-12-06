@@ -6,8 +6,24 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 
-# Exponential backoff schedule (seconds) keyed by consecutive failure count
+# Exponential backoff schedule (seconds) keyed by consecutive failure count. The
+# default, for a reason not in _COOLDOWN_SCHEDULES.
 _BACKOFF_SCHEDULE = [300, 600, 1200, 2400, 3600]  # 5m → 10m → 20m → 40m → 1h cap
+
+# #17: cooldown schedules by failure reason (the FailoverReason values; spelled
+# out here because failover.py imports this module). A rate limit clears in
+# seconds to a minute; billing does not clear by itself; auth sits between,
+# because an error the classifier does not recognise is classified as auth too.
+_COOLDOWN_SCHEDULES: dict[str, list[int]] = {
+    "rate_limit": [30, 60, 120, 300],               # 30s → 1m → 2m → 5m cap
+    "auth": [900, 1800, 3600, 7200, 21600],         # 15m → 30m → 1h → 2h → 6h cap
+    "billing": [3600, 14400, 86400],                # 1h → 4h → 24h cap
+}
+
+
+def cooldown_schedule(reason: str) -> list[int]:
+    """The backoff schedule, in seconds, for a failure of *reason*."""
+    return _COOLDOWN_SCHEDULES.get(reason, _BACKOFF_SCHEDULE)
 
 
 @dataclass
@@ -82,14 +98,21 @@ class CredentialStore:
     def mark_cooldown(self, profile_id: str, reason: str) -> float:
         """Apply exponential backoff to the profile. Returns seconds until available.
 
-        Backoff schedule: 5 min → 10 min → 20 min → 40 min → 1 hour (cap).
+        The schedule depends on *reason* (#17), indexed by the profile's
+        consecutive failures and reset by a success:
+
+        - ``rate_limit``: 30 s → 1 min → 2 min → 5 min (cap)
+        - ``auth``: 15 min → 30 min → 1 h → 2 h → 6 h (cap)
+        - ``billing``: 1 h → 4 h → 24 h (cap)
+        - any other reason: 5 min → 10 min → 20 min → 40 min → 1 h (cap)
         """
         with self._lock:
             profile = self._get_locked(profile_id)
             if profile is None:
                 return 0.0
-            idx = min(profile._failure_count, len(_BACKOFF_SCHEDULE) - 1)
-            seconds = float(_BACKOFF_SCHEDULE[idx])
+            schedule = cooldown_schedule(reason)
+            idx = min(profile._failure_count, len(schedule) - 1)
+            seconds = float(schedule[idx])
             profile.mark_cooldown(seconds)
             return seconds
 
