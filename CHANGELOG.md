@@ -7,6 +7,18 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`py.typed`**: the package's annotations are visible to type checkers. Every
+  public function is annotated and mypy is clean; the wheel ships the marker, and
+  CI checks that it does.
+
+### Changed
+
+- Packaging metadata: an SPDX `license = "MIT"` expression with `license-files`,
+  keywords, classifiers (Python 3.11 to 3.13, which CI tests; `Typing :: Typed`), and
+  Changelog and Issues links on PyPI. 0.1.0 declared no classifiers.
+
 ---
 
 ## [0.1.0] — 2026-05-31
