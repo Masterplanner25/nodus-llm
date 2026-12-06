@@ -15,6 +15,9 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`FailoverClient`'s docstring no longer promises a `CircuitBreaker` per profile**
+  (#3). None was ever created; the only per-profile protection is the cooldown in
+  `CredentialStore.mark_cooldown`. The docstring now says so, as the README does.
 - Packaging metadata: an SPDX `license = "MIT"` expression with `license-files`,
   keywords, classifiers (Python 3.11 to 3.13, which CI tests; `Typing :: Typed`), and
   Changelog and Issues links on PyPI. 0.1.0 declared no classifiers.
