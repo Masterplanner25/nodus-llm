@@ -47,6 +47,15 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   errors now get a different reason than before, which changes which credentials cool
   down.
 
+- **`FailoverError.reason` says why the profiles failed** (#5). `chat` had two exits:
+  running out of available profiles raised `EXHAUSTED` and dropped the classified
+  reason, and `max_attempts` raised the real one. With fewer profiles than
+  `max_attempts` (16 by default) the first was nearly always taken, so callers saw
+  `exhausted` whatever went wrong. Both exits now raise the last classified reason;
+  `EXHAUSTED` means nothing was tried. **Not additive:** code that matched
+  `reason == "exhausted"` to mean "everything failed" now sees `rate_limit`,
+  `auth`, `billing` or `context_overflow`; catch `FailoverError` itself for that.
+
 ---
 
 ## [0.1.0] — 2026-05-31
