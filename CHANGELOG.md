@@ -7,6 +7,18 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+---
+
+## [0.2.0] — 2026-12-06
+
+**A minor, because failover behaves differently for callers** (#5, #6, #17):
+`FailoverError.reason` reports why the profiles failed instead of `exhausted`, a
+context-overflow error is raised at once instead of being retried on every
+credential, and cooldown lengths depend on the failure reason. Also #4 (errors are
+classified by status and whole words), #7, #8, #3, `py.typed` and packaging
+metadata. The first release with a git tag and a GitHub release; 0.1.0 was
+published to PyPI only.
+
 ### Added
 
 - **`py.typed`**: the package's annotations are visible to type checkers. Every
@@ -125,4 +137,5 @@ Initial release.
 No git tags or GitHub releases exist for this package; each version links to
 its PyPI release.
 
+[0.2.0]: https://github.com/Masterplanner25/nodus-llm/releases/tag/v0.2.0
 [0.1.0]: https://pypi.org/project/nodus-llm/0.1.0/

@@ -81,8 +81,8 @@ change.
    `python -m twine check dist/*`.
 4. `python -m twine upload dist/nodus_llm-X.Y.Z*` (account-scoped token in
    `~/.pypirc`). **Never write a token into any file in any repo.**
-5. Tag `vX.Y.Z` and create the GitHub release **only after** the upload succeeds (none
-   exist yet; 0.1.0 was PyPI-only).
+5. Tag `vX.Y.Z` and create the GitHub release **only after** the upload succeeds
+   (0.2.0 was the first with a tag and a GitHub release; 0.1.0 was PyPI-only).
 6. `pip install nodus-llm==X.Y.Z` in a fresh venv to confirm. PyPI's JSON API and simple
    index lag for minutes after an upload; that is not a failed upload.
 7. If a root export or constructor changed, run `C:\dev\nodus-sdk`'s suite against it.
