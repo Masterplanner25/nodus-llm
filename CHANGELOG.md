@@ -7,6 +7,31 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **`temperature` defaults to `None`, meaning the provider's own default** (#20). The
+  OpenAI providers still use 0.7. `AnthropicProvider` sends nothing, so with an
+  `anthropic` SDK older than 1.x a caller who passed no temperature now gets
+  Anthropic's 1.0 where 0.2.0 sent 0.7; pass `temperature=0.7` to keep it. **Not
+  additive:** `FailoverClient` no longer passes `temperature` to a provider when its
+  caller gave none, so a custom provider's `chat` needs a default for it.
+
+### Fixed
+
+- **`AnthropicProvider.chat` raised `TypeError` on every call with anthropic 1.x or
+  2.x** (#20). Those SDKs removed `temperature`, which 0.2.0 always passed, and a fresh
+  `pip install "nodus-llm[anthropic]"` gets one of them. A temperature the caller does
+  ask for is now dropped with a `UserWarning` when the SDK cannot send it.
+- **A reply that began with a thinking block came back as `""`** (#20).
+  `AnthropicProvider.chat` read only the first content block. It now returns the text
+  of every text block.
+
+### Tooling
+
+- CI runs each provider's `chat` through its real SDK against a local server
+  (`tests/test_real_sdks.py`), on the newest SDKs and on anthropic 0.x. It used to only
+  construct them.
+
 ---
 
 ## [0.2.0] — 2026-12-06

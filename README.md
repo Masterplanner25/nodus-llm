@@ -142,8 +142,8 @@ stub reply ['second']
 exhausted None
 ```
 
-`chat(messages, model=None, temperature=0.7, max_tokens=None)` returns the
-reply text. On each call it takes the first available profile, and on an
+`chat(messages, model=None, temperature=None, max_tokens=None)` returns the
+reply text. `temperature` reaches the provider only when you pass it. On each call it takes the first available profile, and on an
 exception it:
 
 1. Classifies the error into a `FailoverReason`: a context-length message first
@@ -186,6 +186,7 @@ client = FailoverClient(store, provider_fn=OpenAIProvider)
 ```
 
 Requires `pip install "nodus-llm[openai]"`. Uses `profile.base_url` when set.
+`temperature` defaults to 0.7.
 
 ### Anthropic
 
@@ -197,7 +198,10 @@ client = FailoverClient(store, provider_fn=AnthropicProvider)
 
 Requires `pip install "nodus-llm[anthropic]"`. `system` messages are passed as
 Anthropic's `system` parameter (the last one wins), `max_tokens` defaults to
-1024, and `temperature` is sent only when it differs from 0.7.
+1024, and the reply is the text of every text block. `temperature` is sent only
+when you pass it. The `anthropic` SDK removed it in 1.x: there it is dropped
+with a `UserWarning`. Older SDKs send it, and Anthropic refuses it for models
+that no longer take it.
 
 ### OpenAI-compatible endpoints
 
@@ -213,8 +217,8 @@ local = CredentialStore([
 client = FailoverClient(local, provider_fn=OpenAICompatProvider)
 ```
 
-Uses the `openai` SDK, so it also requires `pip install "nodus-llm[openai]"`,
-and it raises `ValueError` for a profile without `base_url`.
+Uses the `openai` SDK, so it also requires `pip install "nodus-llm[openai]"`.
+`temperature` defaults to 0.7. It raises `ValueError` for a profile without `base_url`.
 
 ---
 
@@ -254,7 +258,8 @@ by model name; it does not read `CredentialProfile.context_window`.
 
 Any callable `(CredentialProfile) -> client` works as `provider_fn`. The
 client needs a `chat` method that accepts `model`, `temperature` and
-`max_tokens` keywords, because `FailoverClient` always passes all three.
+`max_tokens` keywords, with a default for `temperature`: `FailoverClient` always
+passes the other two, and `temperature` only when its caller gave one.
 
 ```python
 class MyProvider:

@@ -37,8 +37,9 @@ cd C:\dev\nodus-llm
 
 No API keys or network: providers are mocked. `tests/test_providers.py` (since #7)
 checks what each provider sends, by giving it a recording stand-in for the SDK client;
-it does not exercise the real SDKs. CI's `[all]` step checks that each provider
-constructs against the real SDK.
+it accepts any argument, so it cannot notice an SDK changing (#20). `tests/test_real_sdks.py`
+runs each provider's `chat` through its real SDK against a local server; it **skips**
+for an SDK that is not installed, so a local pass may have skipped it.
 
 **CI** (`.github/workflows/ci.yml`, since 2026-12-06) runs one job, `test`, on every push
 and PR. It installs `.[dev]` on Python 3.11 (the floor), runs ruff (pinned in CI; its
@@ -46,8 +47,8 @@ rules are stated in `pyproject.toml`) and pytest, and runs pytest again on 3.12 
 3.13. It builds the wheel and sdist, runs `twine check`, and installs the wheel outside
 the checkout: with no extras, every name the consumers above import must resolve, no
 provider SDK or `nodus-circuit-breaker` may be installed, and constructing a provider
-must name its extra; with `[all]`, each provider must construct against the real SDK
-(offline, dummy key); `tests/test_providers.py` checks their request shapes. `test` is the required
+must name its extra; with `[all]`, `tests/test_real_sdks.py` must pass on the newest
+SDKs and on `anthropic<1`. `test` is the required
 status check on `main`, and the branch must be up to date with `main`. The protection
 applies to admins too. Renaming the job means changing the protection rule in the same
 change.

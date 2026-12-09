@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import TYPE_CHECKING, Callable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional
 
 if TYPE_CHECKING:
     from nodus_circuit_breaker import LLMClient
@@ -158,10 +158,13 @@ class FailoverClient:
         self,
         messages: list[dict],
         model: Optional[str] = None,
-        temperature: float = 0.7,
+        temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
     ) -> str:
         """Run a chat completion with automatic profile rotation on failure.
+
+        *temperature* reaches the provider only when given; otherwise the
+        provider's own default applies.
 
         Raises:
             FailoverError: When no profile is left to try, or after
@@ -169,6 +172,7 @@ class FailoverClient:
                 failure; ``EXHAUSTED`` only when nothing was tried (every profile
                 was already in cooldown).
         """
+        sampling: dict[str, Any] = {} if temperature is None else {"temperature": temperature}
         last_exc: Optional[Exception] = None
         # Stays EXHAUSTED only if no attempt is made.
         last_reason = FailoverReason.EXHAUSTED
@@ -183,7 +187,7 @@ class FailoverClient:
 
             try:
                 result = client.chat(messages, model=model or profile.model,
-                                     temperature=temperature, max_tokens=max_tokens)
+                                     max_tokens=max_tokens, **sampling)
                 self._store.mark_success(profile.id)
                 return result
             except Exception as exc:

@@ -1,9 +1,16 @@
 """AnthropicProvider — LLMClient backed by the anthropic SDK."""
 from __future__ import annotations
 
-from typing import Optional
+import inspect
+import warnings
+from typing import Any, Callable, Optional
 
 from ..profile import CredentialProfile
+
+
+def _accepts(fn: Callable[..., Any], name: str) -> bool:
+    params = inspect.signature(fn).parameters
+    return name in params or any(p.kind is p.VAR_KEYWORD for p in params.values())
 
 
 class AnthropicProvider:
@@ -29,9 +36,15 @@ class AnthropicProvider:
         self,
         messages: list[dict],
         model: Optional[str] = None,
-        temperature: float = 0.7,
+        temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
     ) -> str:
+        """Run one chat completion and return the reply's text.
+
+        *temperature* is sent only when given. anthropic 1.x removed it from the
+        SDK, so there it is dropped with a ``UserWarning``. With an older SDK it is
+        sent, and Anthropic refuses it for models that no longer take it.
+        """
         # Anthropic separates system messages
         system = ""
         user_messages = []
@@ -48,15 +61,23 @@ class AnthropicProvider:
         }
         if system:
             kwargs["system"] = system
-        # #7: always sent, as the OpenAI providers do. It used to be omitted at
-        # 0.7, this method's default, which left Anthropic's own default of 1.0.
-        kwargs["temperature"] = temperature
+        create = self._client.messages.create
+        if temperature is not None:
+            # #20: passing it to an SDK without it raised TypeError on every call.
+            # Warn rather than raise: a FailoverClient may be moving a request from
+            # a provider that does take it.
+            if _accepts(create, "temperature"):
+                kwargs["temperature"] = temperature
+            else:
+                warnings.warn(
+                    "the installed anthropic SDK does not accept temperature; "
+                    f"temperature={temperature} was not sent",
+                    stacklevel=2,
+                )
 
-        response = self._client.messages.create(**kwargs)
-        block = response.content[0] if response.content else None
-        if block and hasattr(block, "text"):
-            return block.text
-        return ""
+        response = create(**kwargs)
+        # #20: the first block can be thinking, with the text after it.
+        return "".join(b.text for b in response.content if b.type == "text")
 
     def is_available(self) -> bool:
         try:
