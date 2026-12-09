@@ -6,8 +6,9 @@ Fixes go into a new release of the latest minor version. They are not backported
 
 | Version | Supported |
 |---|---|
-| 0.2.x | Yes |
-| 0.1.x | No: upgrade to 0.2.x |
+| 0.3.x | Yes |
+| 0.2.x | No: upgrade to 0.3.x |
+| 0.1.x | No: upgrade to 0.3.x |
 
 ## API key handling
 

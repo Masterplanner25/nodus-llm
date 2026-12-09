@@ -7,7 +7,7 @@ each failed credential into an exponential cooldown whose length depends on why
 it failed (30s for a rate limit, up to 24h for billing). No
 required external dependencies; provider SDKs are optional extras.
 
-> **Status:** v0.2.0 — published on [PyPI](https://pypi.org/project/nodus-llm/).
+> **Status:** v0.3.0 — published on [PyPI](https://pypi.org/project/nodus-llm/).
 
 ---
 

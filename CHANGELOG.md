@@ -7,6 +7,14 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+---
+
+## [0.3.0] — 2026-12-09
+
+**Claude works again** (#20). 0.2.0's `AnthropicProvider` raised `TypeError` on every
+call with a current `anthropic` SDK. **A minor, because callers can notice:**
+`temperature` is passed to a provider only when the caller gives one.
+
 ### Changed
 
 - **`temperature` defaults to `None`, meaning the provider's own default** (#20). The
@@ -159,8 +167,8 @@ Initial release.
 - **No required dependencies** — pure stdlib. `nodus-circuit-breaker` is
   referenced via `TYPE_CHECKING` only (type hints, not runtime).
 
-No git tags or GitHub releases exist for this package; each version links to
-its PyPI release.
+0.1.0 has no git tag or GitHub release, so it links to PyPI.
 
+[0.3.0]: https://github.com/Masterplanner25/nodus-llm/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Masterplanner25/nodus-llm/releases/tag/v0.2.0
 [0.1.0]: https://pypi.org/project/nodus-llm/0.1.0/
