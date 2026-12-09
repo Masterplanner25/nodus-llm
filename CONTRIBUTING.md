@@ -17,8 +17,9 @@ ruff check .
 
 Tests use stand-in provider objects (`unittest.mock` in `test_failover.py`), so they
 need no API keys, no network and no provider SDK. `tests/test_providers.py` checks what
-each provider sends, with a recording stand-in for the SDK client; CI also checks that
-each provider constructs against its real SDK.
+each provider sends, with a recording stand-in for the SDK client.
+`tests/test_real_sdks.py` runs each provider through its real SDK against a local
+server, and skips without it: `pip install -e ".[all]"` first. CI runs it.
 
 ## Code style
 
@@ -57,6 +58,6 @@ maintainer's.
 4. Open a pull request saying what changes and why.
 5. CI (`.github/workflows/ci.yml`) runs the `test` job. It runs ruff and pytest on
    Python 3.11 and pytest on 3.12 and 3.13. It then builds the wheel and sdist, checks
-   them with `twine check`, imports the installed wheel without extras, and constructs
-   each provider with `[all]`. The PR can merge only when `test` passes and the branch
+   them with `twine check`, imports the installed wheel without extras, and runs
+   `tests/test_real_sdks.py` with `[all]`. The PR can merge only when `test` passes and the branch
    is up to date with `main`. Use "Update branch" on the PR if it falls behind.

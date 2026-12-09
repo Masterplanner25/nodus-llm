@@ -34,13 +34,13 @@ class OpenAICompatProvider:
         self,
         messages: list[dict],
         model: Optional[str] = None,
-        temperature: float = 0.7,
+        temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
     ) -> str:
         kwargs = {
             "model": model or self._profile.model,
             "messages": messages,
-            "temperature": temperature,
+            "temperature": 0.7 if temperature is None else temperature,
         }
         if max_tokens is not None:
             kwargs["max_tokens"] = max_tokens

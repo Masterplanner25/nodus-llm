@@ -10,7 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from nodus_llm.profile import CredentialProfile
+from nodus_llm.failover import FailoverClient
+from nodus_llm.profile import CredentialProfile, CredentialStore
 from nodus_llm.providers.anthropic import AnthropicProvider
 from nodus_llm.providers.compat import OpenAICompatProvider
 from nodus_llm.providers.openai import OpenAIProvider
@@ -32,7 +33,7 @@ class _Recorder:
 def _anthropic():
     provider = AnthropicProvider.__new__(AnthropicProvider)
     provider._profile = PROFILE
-    rec = _Recorder(SimpleNamespace(content=[SimpleNamespace(text="hi")]))
+    rec = _Recorder(SimpleNamespace(content=[SimpleNamespace(type="text", text="hi")]))
     provider._client = SimpleNamespace(messages=rec)
     return provider, rec
 
@@ -56,18 +57,53 @@ MESSAGES = [{"role": "system", "content": "be brief"}, {"role": "user", "content
 
 # closes: #7
 @pytest.mark.parametrize("name", sorted(PROVIDERS))
-@pytest.mark.parametrize("call, expected", [
-    ({}, 0.7),                       # the method's default
-    ({"temperature": 0.7}, 0.7),     # the default, passed explicitly
-    ({"temperature": 0.2}, 0.2),
-    ({"temperature": 0.0}, 0.0),
-])
-def test_every_provider_sends_the_temperature_asked_for(name, call, expected):
-    # Anthropic omitted it at 0.7, so Anthropic's own default of 1.0 applied and
-    # the same FailoverClient.chat sampled differently by provider.
+@pytest.mark.parametrize("asked", [0.7, 0.2, 0.0])
+def test_every_provider_sends_the_temperature_asked_for(name, asked):
+    # Anthropic omitted it at 0.7, then the default, so Anthropic's own default of
+    # 1.0 applied to a caller who had asked for 0.7.
     provider, rec = PROVIDERS[name]()
-    assert provider.chat(MESSAGES, **call) == "hi"
-    assert rec.calls[0]["temperature"] == expected
+    assert provider.chat(MESSAGES, temperature=asked) == "hi"
+    assert rec.calls[0]["temperature"] == asked
+
+
+# closes: #20
+@pytest.mark.parametrize("name, sent", [("anthropic", None), ("openai", 0.7), ("compat", 0.7)])
+@pytest.mark.parametrize("through_failover", [False, True])
+def test_the_temperature_when_none_is_asked_for(name, sent, through_failover):
+    provider, rec = PROVIDERS[name]()
+    client = (FailoverClient(CredentialStore(profiles=[PROFILE]), lambda _: provider)
+              if through_failover else provider)
+    assert client.chat(MESSAGES) == "hi"
+    assert rec.calls[0].get("temperature") == sent
+
+
+# closes: #20
+def test_a_temperature_the_sdk_cannot_take_is_dropped_with_a_warning():
+    # anthropic 1.x: messages.create has no temperature, and no **kwargs either.
+    provider, rec = _anthropic()
+
+    class NoTemperature:
+        def create(self, *, model, max_tokens, messages, system=None):
+            return rec.create(model=model, max_tokens=max_tokens, messages=messages)
+
+    provider._client = SimpleNamespace(messages=NoTemperature())
+    with pytest.warns(UserWarning, match="temperature=0.2 was not sent"):
+        assert provider.chat(MESSAGES, temperature=0.2) == "hi"
+    assert len(rec.calls) == 1
+
+
+# closes: #20
+@pytest.mark.parametrize("blocks, text", [
+    ([("thinking", "hmm"), ("text", "hello")], "hello"),
+    ([("text", "hello "), ("text", "there")], "hello there"),
+    ([("thinking", "hmm")], ""),
+    ([], ""),
+])
+def test_the_anthropic_reply_is_every_text_block(blocks, text):
+    provider, rec = _anthropic()
+    rec._response = SimpleNamespace(content=[
+        SimpleNamespace(type=kind, **{kind: value}) for kind, value in blocks])
+    assert provider.chat(MESSAGES) == text
 
 
 def test_anthropic_still_separates_the_system_message():

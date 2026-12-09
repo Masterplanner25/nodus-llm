@@ -95,20 +95,22 @@ jobs:
           print('ok', nodus_llm.__file__)
           "
 
-      # With every extra, each provider constructs against the real SDK
-      # (offline, a dummy key). tests/test_providers.py uses stand-in clients, so this is what
-      # notices an SDK changing its client constructor.
-      - name: Providers construct with [all]
+      # With every extra, each provider chats through its real SDK (a local
+      # server, a dummy key). tests/test_providers.py uses stand-in clients that
+      # accept any argument, so this is what notices an SDK changing (#20). Run
+      # against the newest SDKs, then the last anthropic 0.x, which still takes
+      # `temperature`. The import first is so a missing SDK fails, not skips.
+      - name: Providers chat through the real SDKs, [all]
         run: |
-          /tmp/wheel-venv/bin/python -m pip install --quiet "$(ls dist/*.whl)[all]"
+          cp tests/test_real_sdks.py /tmp/
+          wheel="$(ls "$PWD"/dist/*.whl)"
           cd /tmp
-          /tmp/wheel-venv/bin/python -c "
-          from nodus_llm.profile import CredentialProfile
-          from nodus_llm.providers.anthropic import AnthropicProvider
-          from nodus_llm.providers.openai import OpenAIProvider
-          from nodus_llm.providers.compat import OpenAICompatProvider
-          p = CredentialProfile(id='a', provider='x', api_key='dummy', model='m', base_url='http://localhost:9')
-          for cls in (AnthropicProvider, OpenAIProvider, OpenAICompatProvider):
-              cls(p)
-          print('providers construct')
+          for extra in "" "anthropic<1"; do
+            /tmp/wheel-venv/bin/python -m pip install --quiet pytest "$wheel[all]" $extra
+            /tmp/wheel-venv/bin/python -c "
+          import anthropic, openai, nodus_llm
+          assert '/tmp/wheel-venv/' in nodus_llm.__file__, nodus_llm.__file__
+          print('anthropic', anthropic.__version__, 'openai', openai.__version__)
           "
+            /tmp/wheel-venv/bin/python -m pytest -q test_real_sdks.py
+          done
